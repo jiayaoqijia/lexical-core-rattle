@@ -1,0 +1,63 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The text of a float, written from the last byte to the first.
+
+use crate::digits::{count_digits, power, put, put_number, put_padded, ROOM};
+
+/// Writes the text of a finite float's digits at the end of the buffer, and returns where it starts.
+fn put_layout(buffer: &mut [u8; ROOM], digits: u64, place: usize) -> usize
+    requires { place ≤ 634 }
+    ensures spells { drop result buffer.new ≡ specs.layout digits place }
+    ensures fits { 0 < result }
+    ensures sized { length buffer.new ≡ 64 }
+{
+    let (count, top) = count_digits(digits);
+    if place <= count + 313 && count + 299 <= place {
+        if place <= 309 {
+            let end = put(buffer, ROOM, b'0');
+            let end = put(buffer, end, b'.');
+            return put_number(buffer, end, digits * power(309 - place));
+        }
+        let places = place - 309;
+        let end = put_padded(buffer, ROOM, digits, places);
+        let end = put(buffer, end, b'.');
+        let whole = if places < count { digits / power(places) } else { 0 };
+        return put_number(buffer, end, whole);
+    }
+    let end = if place <= count + 308 {
+        put_number(buffer, ROOM, (count + 308 - place) as u64)
+    } else {
+        let start = put_number(buffer, ROOM, (place - (count + 308)) as u64);
+        put(buffer, start, b'-')
+    };
+    let end = put(buffer, end, b'e');
+    let end = if count == 1 { put(buffer, end, b'0') } else { put_padded(buffer, end, digits, count - 1) };
+    let end = put(buffer, end, b'.');
+    put(buffer, end, b'0' + (digits / top) as u8)
+}
+
+/// Writes the text of a float at the end of the buffer, and returns where it starts.
+pub(crate) fn put_float(buffer: &mut [u8; ROOM], digits: Option<(u64, usize)>, negative: bool, infinite: bool) -> usize
+    requires { elim digits [ Some it ↦ it.1 ≤ 634 | None ↦ ⊤ ] }
+    ensures spells { drop result buffer.new ≡ specs.float_body digits negative infinite }
+{
+    match digits {
+        Some((d, place)) => {
+            let start = put_layout(buffer, d, place);
+            if negative { put(buffer, start, b'-') } else { start }
+        }
+        None => {
+            if infinite {
+                let end = put(buffer, ROOM, b'f');
+                let end = put(buffer, end, b'n');
+                let end = put(buffer, end, b'i');
+                if negative { put(buffer, end, b'-') } else { end }
+            } else {
+                let end = put(buffer, ROOM, b'N');
+                let end = put(buffer, end, b'a');
+                put(buffer, end, b'N')
+            }
+        }
+    }
+}

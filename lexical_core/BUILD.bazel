@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "lexical_core",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//fast_float2:fast_float2",
+        "//itoa:itoa",
+    ],
+)

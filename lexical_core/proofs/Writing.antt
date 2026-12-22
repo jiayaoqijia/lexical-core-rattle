@@ -1,0 +1,135 @@
+-- Copyright 2026 The lexical-core-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Writing digits from the last to the first.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Writing ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lexical_core.crate.needs use
+    digits-power-overflow_mul-result-goal, digits-put-returns-clause-spells-goal, digits-put_number-returns-clause-fits-goal,
+    digits-put_number-spell-requires-goal, digits-put_padded-loop-i-preserved-goal, digits-count_digits-loop-number-preserved-goal
+from Rattle.lexical_core.crate.proofs.Lists use drop_set
+from Rattle.core.specs.Lemmas.Numbers.Decimal use last_digit
+from Rattle.lexical_core.specs use digit, last_digits, of_natural
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use ltb
+from native.List use drop, length, lengths, set
+from native.Nat use one-le-pow, div-div-eq-div-mul, le-div_iff_mul-le, pow-le-pow_right, pow-suc, pow-succ'
+from std.Bool use cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- As in Rattle's own library (Apache-2.0).
+pub tenth : (n k : ℕ) → n / 10 / 10 ^ k ≡ n / 10 ^ suc k
+tenth n k = div-div-eq-div-mul n 10 (10 ^ k) ∙ ap (λ t. n / t) (sym (pow-succ' 10 k))
+
+pub tenth-last : (n k : ℕ) → n / 10 ^ k / 10 ≡ n / 10 ^ suc k
+tenth-last n k = div-div-eq-div-mul n (10 ^ k) 10 ∙ ap (λ t. n / t) (sym (pow-suc 10 k))
+
+-- The digits with zeros in front, from the first.
+pub ld-front : (i n : ℕ) → last_digits (suc i) n ≡ digit (n / 10 ^ i % 10) ∷ last_digits i n
+ld-front zero n = let same : n / 10 ^ 0 ≡ n = omega only in rw same refl
+ld-front (suc i) n =
+    ap (λ l. l ++ [ digit (n % 10) ]) (ld-front i (n / 10)) ∙ rw (tenth n i) refl
+
+-- As in itoa-rattle.
+pub short : (k n : ℕ) → n < 10 ^ suc k → length (of_natural n) ≤ suc k
+short zero n small =
+    let test : ltb n 10 ≡ true = grind_qf only small in
+    let only_last : of_natural n ≡ [ digit (n % 10) ] = rw test at (last_digit n) in
+    omega only (ap length only_last)
+short (suc k) n small =
+    let earlier = short k (n / 10) (omega only (small, pow-suc 10 (suc k))) in
+    let cases : (n < 10) ⊎ (10 ≤ n) = omega in
+    elim cases [
+      | inl few ↦
+          let test : ltb n 10 ≡ true = grind_qf only few in
+          let only_last : of_natural n ≡ [ digit (n % 10) ] = rw test at (last_digit n) in
+          omega only (ap length only_last)
+      | inr many ↦
+          let test : ltb n 10 ≡ false = grind_qf only many in
+          let whole : of_natural n ≡ of_natural (n / 10) ++ [ digit (n % 10) ] = rw test at (last_digit n) in
+          grind only (lengths, ap length whole, earlier)
+    ]
+
+pub digits-put-returns-clause-spells {𝓁} : digits-put-returns-clause-spells-goal {𝓁}
+digits-put-returns-clause-spells known =
+    let next : known.args.start - 1 + 1 ≡ known.args.start = omega only known.requires in
+    rw known.end-buffer (rw next at (drop_set known.args.buffer.old (known.args.start - 1) known.args.byte (grind lengths)))
+
+pub digits-put_number-spell-requires {𝓁} : digits-put_number-spell-requires-goal {𝓁}
+digits-put_number-spell-requires known =
+    let up : 10 ^ 20 ≤ 10 ^ known.args.end = pow-le-pow_right {n = 10} (omega only) {i = 20} {j = known.args.end} (omega only known.requires) in
+    let big : 2 ^ 64 < 10 ^ 20 = omega only in
+    (omega only known.requires, omega only known.requires, omega only (known.ranges.number, up, big))
+
+pub digits-put_number-returns-clause-fits {𝓁} : digits-put_number-returns-clause-fits-goal {𝓁}
+digits-put_number-returns-clause-fits known =
+    let e = ap length known.spell.ensures.spells in
+    let big : 2 ^ 64 < 10 ^ 20 = omega only in
+    ( grind only (lengths, e, known.spell.ensures.sized, known.spell.ensures.fits, known.ranges.buffer-length,
+        known.requires),
+      short 19 known.args.number (omega only (known.ranges.number, big)) )
+
+pub digits-power-overflow_mul-result {𝓁} : digits-power-overflow_mul-result-goal {𝓁}
+digits-power-overflow_mul-result known =
+    let inv = known.loop-i.invariant in
+    let up : 10 ^ known.loop-i.i ≤ 10 ^ 18 =
+      pow-le-pow_right {n = 10} (omega only) {i = known.loop-i.i} {j = 18} (omega only (inv.1, known.loop-i-test.is)) in
+    omega only (inv.2, up)
+
+pub digits-put_padded-loop-i-preserved {𝓁} : digits-put_padded-loop-i-preserved-goal {𝓁}
+digits-put_padded-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let n = known.args.number in
+    let i = known.loop-i.i in
+    let end = known.args.end in
+    let idx = end - 1 - i in
+    let ds = drop_set known.loop-i.buffer idx (48 + known.loop-i.rest % 10)
+      (omega only (inv.3, inv.2, inv.1, known.loop-i-test.is)) in
+    let a : end - known.i.result ≡ idx = omega only (known.i.is, inv.1, known.loop-i-test.is) in
+    let c : idx + 1 ≡ end - i = omega only (inv.1, known.loop-i-test.is) in
+    let r0 : 48 + known.loop-i.rest % 10 ≡ digit (n / 10 ^ i % 10) = rw inv.4 refl in
+    let lhs0 = rw (c, inv.5) at ds in
+    let lhs = lhs0 ∙ ap (λ x. x ∷ (last_digits i n ++ drop end known.args.buffer.old)) r0 in
+    let ld : digit (n / 10 ^ i % 10) ∷ last_digits i n ≡ last_digits known.i.result n =
+      let same : suc i ≡ known.i.result = omega only (known.i.is) in
+      sym (ld-front i n) ∙ ap (λ k. last_digits k n) same in
+    let rest : known.rest.result ≡ n / 10 ^ known.i.result =
+      let same : suc i ≡ known.i.result = omega only (known.i.is) in
+      rw (known.rest.is, inv.4, tenth-last n i) (ap (λ k. n / 10 ^ k) same) in
+    ( omega only (known.i.is, known.loop-i-test.is), inv.1, inv.2, grind (lengths, inv.3), rest,
+      rw a (lhs ∙ ap (λ l. l ++ drop end known.args.buffer.old) ld) )
+
+pub long : (n : ℕ) → 10 ≤ n → of_natural n ≡ of_natural (n / 10) ++ [ digit (n % 10) ]
+long n large = let is : ltb n 10 ≡ false = grind_qf only large in rw is at (last_digit n)
+
+pub digits-count_digits-loop-number-preserved {𝓁} : digits-count_digits-loop-number-preserved-goal {𝓁}
+digits-count_digits-loop-number-preserved known =
+    let inv = known.loop-number.invariant in
+    let n = known.args.number in
+    let top = known.loop-number.top in
+    let count = known.loop-number.count in
+    let positive : 0 < top = rw inv.2 (one-le-pow (count - 1) 10 (omega only)) in
+    let m = n / top in
+    let tens : 10 * top ≤ n = omega only ((le-div_iff_mul-le {k = top} {x = 10} {y = n} positive).0 known.loop-number-test.is) in
+    let next : top * 10 ≡ 10 ^ count =
+      rw inv.2 (sym (pow-suc 10 (count - 1)) ∙ ap (λ k. 10 ^ k) (omega only inv.0)) in
+    let big : 2 ^ 64 < 10 ^ 20 = omega only in
+    let few : count < 20 =
+      let cases : (count < 20) ⊎ (20 ≤ count) = omega only in
+      elim cases [
+        | inl fine ↦ fine
+        | inr many ↦
+            let up : 10 ^ 20 ≤ 10 ^ count = pow-le-pow_right {n = 10} (omega only) {i = 20} {j = count} many in
+            absurd (omega only (up, next, tens, known.ranges.number, big))
+      ] in
+    let split = long m (omega only known.loop-number-test.is) in
+    let mm : m / 10 ≡ n / known.top.result =
+      div-div-eq-div-mul n top 10 ∙ ap (λ k. n / k) (sym (known.top.is)) in
+    ( omega only (known.count.is), omega only (known.count.is, few),
+      rw (known.top.is, known.count.is) (let same : count ≡ count + 1 - 1 = omega in next ∙ ap (λ k. 10 ^ k) same),
+      omega only (known.top.is, tens),
+      rw (inv.4, split, ← mm, known.count.is) (grind only (lengths, inv.0)) )

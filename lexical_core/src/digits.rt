@@ -1,0 +1,142 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
+
+//! Decimal digits, written from the last to the first.
+//!
+//! `spell`, `put_four` and `put_two` are those of itoa-rattle, which follow the code with which Rattle's own library
+//! shows integers (Apache-2.0).
+
+/// Room for the text of one float.
+pub(crate) const ROOM: usize = 64;
+
+/// The two digits of each number below 100.
+const PAIRS: &[u8; 200] = b"\
+    0001020304050607080910111213141516171819\
+    2021222324252627282930313233343536373839\
+    4041424344454647484950515253545556575859\
+    6061626364656667686970717273747576777879\
+    8081828384858687888990919293949596979899";
+
+
+/// Writes the digits of the number before `end`, and returns where they start.
+#[inline]
+pub(crate) fn spell(buffer: &mut [u8; ROOM], end: usize, number: u64) -> usize
+    requires { (end ≤ 64) × (0 < end) × number < 10 ^ end }
+    ensures spells { drop result buffer.new ≡ specs.of_natural number ++ drop end buffer.old }
+    ensures fits { result < end }
+    ensures sized { length buffer.new ≡ 64 }
+{
+    let (mut start, mut rest) = (end, number);
+    while rest >= 10_000 {
+        put_four(buffer, start, rest % 10_000);
+        rest /= 10_000;
+        start -= 4;
+    }
+    if rest >= 100 {
+        put_two(buffer, start, rest % 100);
+        rest /= 100;
+        start -= 2;
+    }
+    if rest >= 10 {
+        put_two(buffer, start, rest);
+        return start - 2;
+    }
+    buffer[start - 1] = b'0' + rest as u8;
+    start - 1
+}
+
+/// Four digits before `end`, with zeros in front.
+#[inline]
+fn put_four(buffer: &mut [u8; ROOM], end: usize, number: u64)
+    requires { (4 ≤ end) × (end ≤ 64) × number < 10000 }
+    ensures {
+        (front : ℕ) → 0 < front
+          → specs.of_natural front ++ drop (end - 4) buffer.new
+            ≡ specs.of_natural (front * 10000 + number) ++ drop end buffer.old
+    }
+{
+    put_two(buffer, end, number % 100);
+    put_two(buffer, end - 2, number / 100);
+}
+
+/// The same with two digits.
+#[inline]
+fn put_two(buffer: &mut [u8; ROOM], end: usize, number: u64)
+    requires { (2 ≤ end) × (end ≤ 64) × number < 100 }
+    ensures {
+        drop (end - 2) buffer.new
+          ≡ specs.digit (number / 10) ∷ specs.digit (number % 10) ∷ drop end buffer.old
+    }
+{
+    let at = 2 * number as usize;
+    buffer[end - 2] = PAIRS[at];
+    buffer[end - 1] = PAIRS[at + 1];
+}
+
+/// Writes one byte before `start`, and returns where it is.
+#[inline]
+pub(crate) fn put(buffer: &mut [u8; ROOM], start: usize, byte: u8) -> usize
+    requires { (0 < start) × (start ≤ 64) }
+    ensures spells { drop result buffer.new ≡ byte ∷ drop start buffer.old }
+    ensures fits { result + 1 ≡ start }
+    ensures sized { length buffer.new ≡ 64 }
+{
+    buffer[start - 1] = byte;
+    start - 1
+}
+
+/// Writes the digits of a number before `end`, and returns where they start.
+#[inline]
+pub(crate) fn put_number(buffer: &mut [u8; ROOM], end: usize, number: u64) -> usize
+    requires { (20 ≤ end) × (end ≤ 64) }
+    ensures spells { drop result buffer.new ≡ specs.of_natural number ++ drop end buffer.old }
+    ensures fits { (result + length (specs.of_natural number) ≡ end) × (length (specs.of_natural number) ≤ 20) }
+    ensures sized { length buffer.new ≡ 64 }
+{
+    spell(buffer, end, number)
+}
+
+/// Writes the last `count` digits of a number before `end`, with zeros in front, and returns where they start.
+pub(crate) fn put_padded(buffer: &mut [u8; ROOM], end: usize, number: u64, count: usize) -> usize
+    requires { (count ≤ end) × (end ≤ 64) }
+    ensures spells { drop result buffer.new ≡ specs.last_digits count number ++ drop end buffer.old }
+    ensures fits { result + count ≡ end }
+    ensures sized { length buffer.new ≡ 64 }
+{
+    let mut i = 0;
+    let mut rest = number;
+    while i < count {
+        buffer[end - 1 - i] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        i += 1;
+    }
+    end - count
+}
+
+/// Ten to the power.
+pub(crate) fn power(exponent: usize) -> u64
+    requires { exponent < 20 }
+    ensures { result ≡ 10 ^ exponent }
+{
+    let mut result: u64 = 1;
+    let mut i = 0;
+    while i < exponent {
+        result *= 10;
+        i += 1;
+    }
+    result
+}
+
+/// How many digits a number has, and ten to one less.
+pub(crate) fn count_digits(number: u64) -> (usize, u64)
+    ensures { (result.0 ≡ length (specs.of_natural number)) × (result.1 ≡ 10 ^ (result.0 - 1)) }
+    ensures sizes { (0 < result.0) × (result.0 ≤ 20) × (number < 10 * result.1) }
+{
+    let mut count = 1;
+    let mut top: u64 = 1;
+    while number / top >= 10 {
+        top *= 10;
+        count += 1;
+    }
+    (count, top)
+}

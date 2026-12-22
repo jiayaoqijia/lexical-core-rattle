@@ -1,0 +1,36 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Reading an integer, in a `u64` with the limits of its type.
+
+use crate::Error;
+use crate::scan::is_at;
+
+/// Reads an integer at the start of the text: its size, whether it is negative, and where it ends; or the error, with
+/// the place where it is found. `most` is the largest value of the type, and `least` the size of its lowest.
+pub(crate) fn scan_int(s: &[u8], signed: bool, most: u64, least: u64) -> Result<(u64, bool, usize), Error>
+    requires { (9 ≤ most) × (9 ≤ least) }
+    ensures { result ≡ specs.scan_int signed most least s.now }
+    ensures bounds {
+        (m : ℕ) (negative : Bool) (n : ℕ) → result ≡ Ok (m, negative, n)
+          → (m ≤ cond negative least most) × (n ≤ length s.now)
+    }
+{
+    let negative = signed && is_at(s, 0, b'-');
+    let sign = if is_at(s, 0, b'+') || negative { 1 } else { 0 };
+    if s.len() <= sign {
+        return Err(Error::Empty(sign));
+    }
+    let limit = if negative { least } else { most };
+    let mut value: u64 = 0;
+    let mut i = sign;
+    while i < s.len() && s[i].is_ascii_digit() {
+        let d = (s[i] - b'0') as u64;
+        if value > (limit - d) / 10 {
+            return Err(if negative { Error::Underflow(i) } else { Error::Overflow(i) });
+        }
+        value = value * 10 + d;
+        i += 1;
+    }
+    Ok((value, negative, i))
+}

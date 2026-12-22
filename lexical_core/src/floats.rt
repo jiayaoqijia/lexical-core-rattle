@@ -1,0 +1,44 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Which bytes at the start of a text are a float, or which error they give.
+
+use crate::Error;
+use crate::scan::{digits_from, exponent_at, is_at, is_mark_at, sign_at, starts_at};
+
+/// Where the float at the start of the text ends, or the error; and whether the text was read as a name, `inf`,
+/// `infinity` or `nan`, for want of digits.
+pub(crate) fn scan_float(s: &[u8]) -> (Result<usize, Error>, bool)
+    ensures { result.0 ≡ specs.scan_float s.now }
+    ensures named { result.1 ≡ specs.named_path s.now }
+{
+    let sign = sign_at(s, 0);
+    if s.len() <= sign {
+        return (Err(Error::Empty(sign)), false);
+    }
+    let whole_end = digits_from(s, sign);
+    let point = if is_at(s, whole_end, b'.') { 1 } else { 0 };
+    let fraction_end = digits_from(s, whole_end + point);
+    let digits = (whole_end - sign) + (fraction_end - (whole_end + point));
+    if digits > 0 {
+        let exponent = exponent_at(s, fraction_end);
+        if is_mark_at(s, fraction_end) && exponent == 0 {
+            let at = fraction_end + 1;
+            return (Err(Error::EmptyExponent(at + sign_at(s, at))), false);
+        }
+        return (Ok(fraction_end + exponent), false);
+    }
+    if point == 1 {
+        return (Err(Error::EmptyMantissa(sign + 1)), false);
+    }
+    if is_mark_at(s, sign) {
+        return (Err(Error::EmptyMantissa(sign)), false);
+    }
+    if starts_at(b"infinity", s, sign) {
+        return (Ok(sign + 8), true);
+    }
+    if starts_at(b"inf", s, sign) || starts_at(b"nan", s, sign) {
+        return (Ok(sign + 3), true);
+    }
+    (Err(Error::EmptyMantissa(sign)), true)
+}

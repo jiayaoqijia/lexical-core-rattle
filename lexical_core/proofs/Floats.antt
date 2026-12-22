@@ -1,0 +1,112 @@
+-- Copyright 2026 The lexical-core-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The float that lexical's grammar finds is the one that fast-float2 reads.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Floats ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lexical_core.crate.needs use
+    impl-FromLexical-for-f32-from_lexical-returns-goal, impl-FromLexical-for-f32-from_lexical_partial-returns-goal,
+    impl-FromLexical-for-f64-from_lexical-returns-goal, impl-FromLexical-for-f64-from_lexical_partial-returns-goal
+from Rattle.lexical_core.crate.proofs.Lists use scan-agrees
+from Rattle.lexical_core.specs use Float, Format, float_len, float_of, named_path, scan_float, whole_float
+from Rattle.lexical_core.types use Error
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, refl,
+    take, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from native.List use take_of_length-le
+from std.Option use none, some
+from std.Path use ap, sym, ◌∙◌
+
+pub partial-ok : (f : Format) (t : List ℕ) (n m : ℕ) (x : Float) → scan_float t ≡ Ok n → float_len t ≡ some m
+    → float_of f (take m t) ≡ some x → float_of f (take n t) ≡ some x
+partial-ok f t n m x sc fl fo =
+  let e : some n ≡ some m = sym (scan-agrees t n sc) ∙ fl in
+  let nm : n ≡ m = cc (e) in
+  rw nm fo
+
+pub partial-none : (t : List ℕ) (n : ℕ) → scan_float t ≡ Ok n → float_len t ≡ none → ⊥
+partial-none t n sc fl = let e : some n ≡ none = sym (scan-agrees t n sc) ∙ fl in cc (e)
+
+pub whole-ok : (t : List ℕ) (n : ℕ) → scan_float t ≡ Ok n → n ≡ length t → whole_float t ≡ Ok (length t)
+whole-ok t n sc nl = let e : eqb n (length t) ≡ true = grind only (nl) in rw (sc, e, nl) refl
+
+pub take-all : (t : List ℕ) (n : ℕ) → n ≡ length t → take n t ≡ t
+take-all t n nl = take_of_length-le t (omega only (nl))
+
+pub impl-FromLexical-for-f32-from_lexical_partial-returns {𝓁} : impl-FromLexical-for-f32-from_lexical_partial-returns-goal {𝓁}
+impl-FromLexical-for-f32-from_lexical_partial-returns known =
+  let t = known.args.bytes.now in
+  elim known.match-scan_float.branch [
+    | inl way ↦
+        let sc : scan_float t ≡ Ok way.in-Ok.field-0 = sym known.scan_float.ensures.value ∙ way.in-Ok.is in
+        let ens = way.parse_partial.ensures.value in
+        elim way.match-parse_partial.branch [
+          | inl w2 ↦
+              let p = rw w2.in-Ok-parse_partial.is at ens in
+              rw (way.value-is, w2.value-is)
+                (sc, partial-ok _ t way.in-Ok.field-0 w2.in-Ok-parse_partial.field-0.1 w2.in-Ok-parse_partial.field-0.0 sc p.0 p.1)
+          | inr w2 ↦ absurd (partial-none t way.in-Ok.field-0 sc (rw w2.in-Err.is at ens))
+        ]
+    | inr way ↦ rw way.value-is (sym known.scan_float.ensures.value ∙ way.in-Err-scan_float.is)
+  ]
+
+pub impl-FromLexical-for-f32-from_lexical-returns {𝓁} : impl-FromLexical-for-f32-from_lexical-returns-goal {𝓁}
+impl-FromLexical-for-f32-from_lexical-returns known =
+  let t = known.args.bytes.now in
+  elim known.match-scan.branch [
+    | inl way ↦
+        let sc : scan_float t ≡ Ok way.in-Ok.field-0 = sym known.scan_float-scan.ensures.value ∙ way.in-Ok.is in
+        let nl : way.in-Ok.field-0 ≡ length t = way.if-n-len.is ∙ way.len.ensures.value in
+        let ens = way.parse_partial.ensures.value in
+        elim way.match-parse_partial.branch [
+          | inl w2 ↦
+              let p = rw w2.in-Ok-parse_partial.is at ens in
+              let fo = partial-ok _ t way.in-Ok.field-0 w2.in-Ok-parse_partial.field-0.1 w2.in-Ok-parse_partial.field-0.0 sc p.0 p.1 in
+              rw (way.value-is, w2.value-is) (whole-ok t way.in-Ok.field-0 sc nl, rw (take-all t way.in-Ok.field-0 nl) at fo)
+          | inr w2 ↦ absurd (partial-none t way.in-Ok.field-0 sc (rw w2.in-Err.is at ens))
+        ]
+    | inr way ↦
+        let sc : scan_float t ≡ Err way.in-Err-scan.field-0 = sym known.scan_float-scan.ensures.value ∙ way.in-Err-scan.is in
+        let np : named_path t ≡ false = sym known.scan_float-scan.ensures.named ∙ way.if-named-in-Err.is in
+        rw (way.value-is, sc, np) refl
+  ]
+
+pub impl-FromLexical-for-f64-from_lexical_partial-returns {𝓁} : impl-FromLexical-for-f64-from_lexical_partial-returns-goal {𝓁}
+impl-FromLexical-for-f64-from_lexical_partial-returns known =
+  let t = known.args.bytes.now in
+  elim known.match-scan_float.branch [
+    | inl way ↦
+        let sc : scan_float t ≡ Ok way.in-Ok.field-0 = sym known.scan_float.ensures.value ∙ way.in-Ok.is in
+        let ens = way.parse_partial.ensures.value in
+        elim way.match-parse_partial.branch [
+          | inl w2 ↦
+              let p = rw w2.in-Ok-parse_partial.is at ens in
+              rw (way.value-is, w2.value-is)
+                (sc, partial-ok _ t way.in-Ok.field-0 w2.in-Ok-parse_partial.field-0.1 w2.in-Ok-parse_partial.field-0.0 sc p.0 p.1)
+          | inr w2 ↦ absurd (partial-none t way.in-Ok.field-0 sc (rw w2.in-Err.is at ens))
+        ]
+    | inr way ↦ rw way.value-is (sym known.scan_float.ensures.value ∙ way.in-Err-scan_float.is)
+  ]
+
+pub impl-FromLexical-for-f64-from_lexical-returns {𝓁} : impl-FromLexical-for-f64-from_lexical-returns-goal {𝓁}
+impl-FromLexical-for-f64-from_lexical-returns known =
+  let t = known.args.bytes.now in
+  elim known.match-scan.branch [
+    | inl way ↦
+        let sc : scan_float t ≡ Ok way.in-Ok.field-0 = sym known.scan_float-scan.ensures.value ∙ way.in-Ok.is in
+        let nl : way.in-Ok.field-0 ≡ length t = way.if-n-len.is ∙ way.len.ensures.value in
+        let ens = way.parse_partial.ensures.value in
+        elim way.match-parse_partial.branch [
+          | inl w2 ↦
+              let p = rw w2.in-Ok-parse_partial.is at ens in
+              let fo = partial-ok _ t way.in-Ok.field-0 w2.in-Ok-parse_partial.field-0.1 w2.in-Ok-parse_partial.field-0.0 sc p.0 p.1 in
+              rw (way.value-is, w2.value-is) (whole-ok t way.in-Ok.field-0 sc nl, rw (take-all t way.in-Ok.field-0 nl) at fo)
+          | inr w2 ↦ absurd (partial-none t way.in-Ok.field-0 sc (rw w2.in-Err.is at ens))
+        ]
+    | inr way ↦
+        let sc : scan_float t ≡ Err way.in-Err-scan.field-0 = sym known.scan_float-scan.ensures.value ∙ way.in-Err-scan.is in
+        let np : named_path t ≡ false = sym known.scan_float-scan.ensures.named ∙ way.if-named-in-Err.is in
+        rw (way.value-is, sc, np) refl
+  ]

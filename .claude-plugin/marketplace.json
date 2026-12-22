@@ -1,0 +1,15 @@
+{
+  "name": "lexical-core-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use lexical-core-rattle, a proved number parser and writer for Rattle: integers up to 64 bits, f64 and f32, read from decimal text with the errors of lexical-core and their places, and written as decimal text.",
+  "plugins": [
+    {
+      "name": "lexical-core-rattle",
+      "source": "./",
+      "description": "Use lexical-core-rattle, a proved number parser and writer for Rattle: integers up to 64 bits, f64 and f32, read from decimal text with the errors of lexical-core and their places, and written as decimal text."
+    }
+  ]
+}

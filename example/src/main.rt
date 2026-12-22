@@ -1,0 +1,49 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Reading the count at the start of a field, and writing a float, with proofs of what each gives.
+
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.lexical_core.specs use binary64, f64_bits, float_text, scan_int };
+
+/// The count that a field such as `42 apples` begins with, and how many bytes it takes. The count is what reading
+/// the digits gives, and a text without digits or with too many has none.
+#[total]
+pub fn count(field: &[u8]) -> Option<(u64, usize)>
+    ensures {
+        (v n : ℕ) → result ≡ Some (v, n)
+          → scan_int false 18446744073709551615 18446744073709551615 field.now ≡ Ok (v, false, n)
+    }
+{
+    match lexical_core::parse_partial::<u64>(field) {
+        Ok((v, n)) => Some((v, n)),
+        Err(_) => None,
+    }
+}
+
+/// The text of a float: the fewest digits that read back as it, with an exponent if it is below 1e-5 or from 1e10
+/// on.
+#[total]
+pub fn show(x: f64, buffer: &mut lexical_core::Buffer) -> &[u8]
+    ensures { result.now ≡ float_text binary64 (f64_bits x) }
+{
+    lexical_core::write(x, buffer)
+}
+
+#[unconfined]
+fn main() {
+    assert!(lexical_core::parse::<u8>(b"255").unwrap() == 255);
+    assert!(lexical_core::parse::<u8>(b"256") == Err(lexical_core::Error::Overflow(2)));
+    assert!(lexical_core::parse::<i8>(b"-129") == Err(lexical_core::Error::Underflow(3)));
+    assert!(lexical_core::parse::<f64>(b"1e") == Err(lexical_core::Error::EmptyExponent(2)));
+    assert!(lexical_core::parse::<f64>(b"0.1").unwrap().to_bits() == 0x3FB9_9999_9999_999A);
+    match count(b"42 apples") {
+        Some((v, n)) => println!("42 apples begins with {} in {} bytes", v, n),
+        None => println!("42 apples begins with no count"),
+    }
+    let mut buffer = lexical_core::Buffer::new();
+    for x in [0.1, 1e10, 123456789.5, 0.00001, 1e-6, 5e-324, f64::INFINITY] {
+        println!("{}", String::from_utf8_lossy(show(x, &mut buffer)));
+    }
+}

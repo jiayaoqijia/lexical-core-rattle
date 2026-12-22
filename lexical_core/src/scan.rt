@@ -1,0 +1,75 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Which bytes at the start of a text are a float, as fast-float2-rattle finds them.
+
+/// How many digits there are from `from` on.
+pub(crate) fn digits_from(s: &[u8], from: usize) -> usize
+    requires { from ≤ length s.now }
+    ensures { result ≡ from + specs.digits_len (drop from s.now) }
+    ensures within { result ≤ length s.now }
+{
+    let mut i = from;
+    while i < s.len() && s[i].is_ascii_digit() {
+        i += 1;
+    }
+    i
+}
+
+/// Whether the byte at `at` is this one.
+pub(crate) fn is_at(s: &[u8], at: usize, byte: u8) -> bool
+    ensures { result ≡ specs.begins byte (drop at s.now) }
+    ensures inside { result ≡ true → at < length s.now }
+{
+    at < s.len() && s[at] == byte
+}
+
+/// Whether a sign is at `at`: 1 if so, 0 if not.
+pub(crate) fn sign_at(s: &[u8], at: usize) -> usize
+    ensures { result ≡ specs.sign_len (drop at s.now) }
+    ensures inside { (result ≡ 0) ⊎ ((result ≡ 1) × (at < length s.now)) }
+{
+    if is_at(s, at, b'-') || is_at(s, at, b'+') { 1 } else { 0 }
+}
+
+/// Whether the word begins at `from`, in any case.
+pub(crate) fn starts_at(word: &[u8], s: &[u8], from: usize) -> bool
+    requires { from ≤ length s.now }
+    ensures { result ≡ specs.starts word.now (drop from s.now) }
+{
+    if s.len() - from < word.len() {
+        return false;
+    }
+    let mut k = 0;
+    while k < word.len() {
+        if s[from + k].to_ascii_lowercase() != word[k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// How long the exponent is that begins at `at`, if one does.
+pub(crate) fn exponent_at(s: &[u8], at: usize) -> usize
+    requires { at ≤ length s.now }
+    ensures { result ≡ specs.exponent_len (drop at s.now) }
+    ensures within { at + result ≤ length s.now }
+{
+    if at < s.len() && s[at].to_ascii_lowercase() == b'e' {
+        let sign = sign_at(s, at + 1);
+        let end = digits_from(s, at + 1 + sign);
+        let d = end - (at + 1 + sign);
+        if d > 0 {
+            return 1 + sign + d;
+        }
+    }
+    0
+}
+
+/// Whether an `e` or `E` is at `at`.
+pub(crate) fn is_mark_at(s: &[u8], at: usize) -> bool
+    ensures { result ≡ specs.is_mark (drop at s.now) }
+{
+    at < s.len() && s[at].to_ascii_lowercase() == b'e'
+}

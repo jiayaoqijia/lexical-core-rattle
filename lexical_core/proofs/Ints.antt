@@ -1,0 +1,106 @@
+-- Copyright 2026 The lexical-core-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The steps of reading an integer.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Ints ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lexical_core.crate.needs use
+    ints-scan_int-loop-i-preserved-goal, ints-scan_int-returns-goal, ints-scan_int-returns-then-value-limit-goal
+from Rattle.lexical_core.crate.proofs.Lists use digits-next, digits-past, read-next, read-past
+from Rattle.lexical_core.specs use digits_len, int_sign_len, is_negative, read_digits, scan_int
+from Rattle.lexical_core.types use Error, Overflow, Underflow
+from Rattle.core.specs.Text.Char use is_ascii_digit
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, inl, inr, leb, length, ltb, not, pos,
+    refl, take, true, ℕ, ℤ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+from std.Path use ap, sym, ◌∙◌
+
+-- What reading an integer gives, from what reading its digits gives.
+pub scan-ok : (signed : Bool) (most least : ℕ) (t : List ℕ) (v : ℕ) → int_sign_len signed t < length t
+    → read_digits (cond (is_negative signed t) least most) 0 (int_sign_len signed t) (drop (int_sign_len signed t) t) ≡ Ok v
+    → scan_int signed most least t ≡ Ok (v, is_negative signed t, int_sign_len signed t + digits_len (drop (int_sign_len signed t) t))
+scan-ok signed most least t v short read =
+  let c : leb (length t) (int_sign_len signed t) ≡ false = grind only (short) in
+  rw (c, read) refl
+
+pub scan-err : (signed : Bool) (most least : ℕ) (t : List ℕ) (j : ℕ) → int_sign_len signed t < length t
+    → read_digits (cond (is_negative signed t) least most) 0 (int_sign_len signed t) (drop (int_sign_len signed t) t) ≡ Err j
+    → scan_int signed most least t ≡ Err (cond (is_negative signed t) (Underflow j) (Overflow j))
+scan-err signed most least t j short read =
+  let c : leb (length t) (int_sign_len signed t) ≡ false = grind only (short) in
+  rw (c, read) refl
+
+-- A digit is `0` to `9`.
+pub digit-range : (x : ℕ) → is_ascii_digit x ≡ true → (48 ≤ x) × (x ≤ 57)
+digit-range x d = grind (d)
+
+pub ints-scan_int-loop-i-preserved {𝓁} : ints-scan_int-loop-i-preserved-goal {𝓁}
+ints-scan_int-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let x : ℕ = known.element-s.value in
+  let dig : is_ascii_digit x ≡ true = sym known.is_ascii_digit.ensures.value ∙ known.if-is_ascii_digit.is in
+  let range = digit-range x dig in
+  let fits : leb (known.loop-i.value * 10 + (x - 48)) known.if-negative-2.limit ≡ true =
+    grind only (known.if-value-limit.is, known.d.is, known.requires, inv.2, range) in
+  let rn = read-next known.args.s.now known.if-negative-2.limit known.loop-i.value known.loop-i.i x known.element-s.is in
+  let dn = digits-next known.args.s.now known.loop-i.i x known.element-s.is in
+  let r2 : read_digits known.if-negative-2.limit known.loop-i.value known.loop-i.i (drop known.loop-i.i known.args.s.now)
+      ≡ read_digits known.if-negative-2.limit known.value.result known.i.result (drop known.i.result known.args.s.now) =
+    rw (dig, fits) at rn ∙ rw (known.value.is, known.d.is, known.i.is) refl in
+  let d2 : digits_len (drop known.loop-i.i known.args.s.now) ≡ 1 + digits_len (drop known.i.result known.args.s.now) =
+    rw dig at dn ∙ rw known.i.is refl in
+  ( inv.0, inv.1, inv.2, omega only (inv.3, known.i.is),
+    omega only (known.if-i-len.is, known.len-2.ensures.value, known.i.is),
+    grind only (fits, known.value.is, known.d.is),
+    inv.6 ∙ r2,
+    omega only (inv.7, d2, known.i.is) )
+
+pub ints-scan_int-returns-then-value-limit {𝓁} : ints-scan_int-returns-then-value-limit-goal {𝓁}
+ints-scan_int-returns-then-value-limit known =
+  let inv = known.loop-i.invariant in
+  let x : ℕ = known.element-s.value in
+  let dig : is_ascii_digit x ≡ true = sym known.is_ascii_digit.ensures.value ∙ known.if-is_ascii_digit.is in
+  let range = digit-range x dig in
+  let over : leb (known.loop-i.value * 10 + (x - 48)) known.if-negative-2.limit ≡ false =
+    grind only (known.if-value-limit.is, known.d.is, known.requires, inv.2, range) in
+  let rn = read-next known.args.s.now known.if-negative-2.limit known.loop-i.value known.loop-i.i x known.element-s.is in
+  let read = inv.6 ∙ rw (dig, over) at rn in
+  let short : int_sign_len known.args.signed known.args.s.now < length known.args.s.now =
+    omega only (inv.0, known.if-len-sign.is, known.len.ensures.value) in
+  let e = scan-err known.args.signed known.args.most known.args.least known.args.s.now known.loop-i.i short
+    (rw (← inv.0, ← inv.1, ← inv.2) read) in
+  elim known.if-negative-then-value-limit.branch [
+    | inl way ↦ rw (way.value-is, e, ← inv.1, way.if-negative-then-value-limit.is) refl
+    | inr way ↦ rw (way.value-is, e, ← inv.1, way.if-negative-then-value-limit.is) refl
+  ]
+
+pub ints-scan_int-returns {𝓁} : ints-scan_int-returns-goal {𝓁}
+ints-scan_int-returns known =
+  let inv = known.loop-i.invariant in
+  let short : int_sign_len known.args.signed known.args.s.now < length known.args.s.now =
+    omega only (inv.0, known.if-len-sign.is, known.len.ensures.value) in
+  let ends : (read_digits known.if-negative-2.limit known.loop-i.value known.loop-i.i (drop known.loop-i.i known.args.s.now)
+        ≡ Ok known.loop-i.value)
+      × (digits_len (drop known.loop-i.i known.args.s.now) ≡ 0) =
+    elim known.not-then-i-len.branch [
+      | inl way ↦
+          let past : length known.args.s.now ≤ known.loop-i.i = omega only (way.if-i-len.is, known.len-2.ensures.value) in
+          (read-past known.args.s.now known.if-negative-2.limit known.loop-i.value known.loop-i.i past,
+           digits-past known.args.s.now known.loop-i.i past)
+      | inr way ↦
+          let no : is_ascii_digit way.element-s.value ≡ false = sym way.is_ascii_digit.ensures.value ∙ way.if-is_ascii_digit.is in
+          (rw no at (read-next known.args.s.now known.if-negative-2.limit known.loop-i.value known.loop-i.i way.element-s.value way.element-s.is),
+           rw no at (digits-next known.args.s.now known.loop-i.i way.element-s.value way.element-s.is))
+    ] in
+  let ok = scan-ok known.args.signed known.args.most known.args.least known.args.s.now known.loop-i.value short
+    (rw (← inv.0, ← inv.1, ← inv.2) (inv.6 ∙ ends.0)) in
+  let n0 : known.after-if-is_at.sign + digits_len (drop known.after-if-is_at.sign known.args.s.now) ≡ known.loop-i.i =
+    omega only (inv.7, ends.1) in
+  let n1 = rw inv.0 at n0 in
+  let neg = known.after-if-signed.negative in
+  let v = known.loop-i.value in
+  let i = known.loop-i.i in
+  let to : Result (ℕ × Bool × ℕ) Error = Ok (v, neg, i) in
+  sym (ok ∙ rw (n1, ← inv.1) refl)

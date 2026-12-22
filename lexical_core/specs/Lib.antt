@@ -1,0 +1,176 @@
+-- Copyright 2026 The lexical-core-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Which part of a text is read as a number, which number it is, and which error a text gives, with the place of the
+-- byte where it is found. The float of a text is that of Rattle's standard library, `float_of`, and its grammar is
+-- that of fast-float2-rattle, `float_len`.
+
+from Prim.Native.Nat use suc, zero
+pub from Rattle.core.specs.Numbers.Decimal use minus, plus
+from Rattle.core.specs.Text.Char use is_ascii_digit, to_ascii_lowercase
+from Rattle.lexical_core.types use Empty, EmptyExponent, EmptyMantissa, Error, InvalidDigit, Overflow, Underflow
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, leb, length, ltb, not, pos, take, true, ℕ,
+    ℤ, ◌%◌, ◌/◌, ◌^◌, ◌++◌,
+    ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌-ℤ◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+pub from RattleIeee.Float use Float, Format, binary32, binary64
+pub from Rattle.core.specs.Numbers.Decimal use of_integer as decimal_text
+pub from Rattle.core.specs.Numbers.Decimal use digit, of_natural
+pub from Rattle.core.specs.Numbers.FloatDigits use digits_of, last_digits, without_exponent
+from RattleIeee.Bits use hid, top
+pub from Rattle.core.specs.Numbers.F64 use to_bits as f64_bits
+pub from Rattle.core.specs.Numbers.Bits use of_f32 as f32_bits
+pub from Rattle.core.specs.Numbers.FloatText use digits_len, begins, float_of, point
+pub from Rattle.fast_float2.specs use
+    exponent_len, float_len, inf_word, infinity_word, named_len, nan_word, number_len, sign_len, starts
+from std.Option use none, some
+
+-- ---- Integers
+
+-- The digits at the start of a text read from the left, from `value` on: their value, or the place of the first
+-- digit at which the value passes `limit`. `at` is the place of the first byte.
+abbrev pub read_digits : (limit value at : ℕ) → List ℕ → Result ℕ ℕ
+read_digits _ value _ [] = Ok value
+read_digits limit value at (b ∷ rest) =
+    cond (is_ascii_digit b)
+      (cond (leb (value * 10 + (b - 48)) limit) (read_digits limit (value * 10 + (b - 48)) (at + 1) rest) (Err at))
+      (Ok value)
+
+-- A `+`, or a `-` if the type has negative values.
+abbrev pub int_sign_len : Bool → List ℕ → ℕ
+int_sign_len signed t = cond (begins plus t || (signed && begins minus t)) 1 0
+
+abbrev pub is_negative : Bool → List ℕ → Bool
+is_negative signed t = signed && begins minus t
+
+-- What reading an integer at the start of a text gives: its size, whether it is negative, and where it ends; or the
+-- error. `most` is the largest value of the type, and `least` the size of its lowest.
+abbrev pub scan_int : (signed : Bool) (most least : ℕ) → List ℕ → Result (ℕ × Bool × ℕ) Error
+scan_int signed most least t =
+    elim (leb (length t) (int_sign_len signed t)) [
+      | true ↦ Err (Empty (int_sign_len signed t))
+      | false ↦ elim (read_digits (cond (is_negative signed t) least most) 0 (int_sign_len signed t)
+                       (drop (int_sign_len signed t) t)) [
+          | Ok v ↦ Ok (v, is_negative signed t, int_sign_len signed t + digits_len (drop (int_sign_len signed t) t))
+          | Err j ↦ Err (cond (is_negative signed t) (Underflow j) (Overflow j))
+        ]
+    ]
+
+-- The same when the whole text has to be the integer.
+abbrev pub whole_int : (signed : Bool) (most least : ℕ) → List ℕ → Result (ℕ × Bool) Error
+whole_int signed most least t = elim (scan_int signed most least t) [
+  | Ok r ↦ cond (eqb r.2 (length t)) (Ok (r.0, r.1)) (Err (InvalidDigit r.2))
+  | Err e ↦ Err e
+]
+
+abbrev pub signed_value : ℕ → Bool → ℤ
+signed_value m negative = cond negative (pos 0 -ℤ pos m) (pos m)
+
+-- What `parse_partial` gives for an integer type.
+abbrev pub IntPartial : {A : Type 0} → (A → ℤ) → (signed : Bool) (most least : ℕ) → List ℕ → Result (A × ℕ) Error
+    → Type 0
+IntPartial value signed most least t (Ok found) =
+    (m : ℕ) × (negative : Bool) × (scan_int signed most least t ≡ Ok (m, negative, found.1))
+    × (value found.0 ≡ signed_value m negative)
+IntPartial _ signed most least t (Err e) = scan_int signed most least t ≡ Err e
+
+-- What `parse` gives for an integer type.
+abbrev pub IntWhole : {A : Type 0} → (A → ℤ) → (signed : Bool) (most least : ℕ) → List ℕ → Result A Error → Type 0
+IntWhole value signed most least t (Ok x) =
+    (m : ℕ) × (negative : Bool) × (whole_int signed most least t ≡ Ok (m, negative)) × (value x ≡ signed_value m negative)
+IntWhole _ signed most least t (Err e) = whole_int signed most least t ≡ Err e
+
+-- ---- Floats
+
+-- `e` or `E` comes first.
+abbrev pub is_mark : List ℕ → Bool
+is_mark [] = false
+is_mark (b ∷ _) = eqb (to_ascii_lowercase b) 101
+
+-- The places where the parts of a number end: the sign, the digits before the point, the point and the digits after it.
+abbrev pub whole_end : List ℕ → ℕ
+whole_end t = sign_len t + digits_len (drop (sign_len t) t)
+
+abbrev pub point_len : List ℕ → ℕ
+point_len t = cond (begins point (drop (whole_end t) t)) 1 0
+
+abbrev pub fraction_end : List ℕ → ℕ
+fraction_end t = whole_end t + point_len t + digits_len (drop (whole_end t + point_len t) t)
+
+-- How many digits the number has, before and after the point.
+abbrev pub digit_count : List ℕ → ℕ
+digit_count t = (whole_end t - sign_len t) + (fraction_end t - (whole_end t + point_len t))
+
+-- What reading a float at the start of a text gives: where it ends, or the error. After a sign: digits, perhaps a
+-- point and more digits, at least one digit in all, and then an exponent, which an `e` has to begin, with perhaps a
+-- sign and at least one digit; or `inf`, `infinity` or `nan`, in any case. `exponent_len` is 0 if no exponent is
+-- there.
+abbrev pub scan_float : List ℕ → Result ℕ Error
+scan_float t =
+    cond (leb (length t) (sign_len t)) (Err (Empty (sign_len t)))
+      (cond (ltb 0 (digit_count t))
+        (cond (is_mark (drop (fraction_end t) t) && eqb (exponent_len (drop (fraction_end t) t)) 0)
+          (Err (EmptyExponent (fraction_end t + 1 + sign_len (drop (fraction_end t + 1) t))))
+          (Ok (fraction_end t + exponent_len (drop (fraction_end t) t))))
+        (cond (eqb (point_len t) 1) (Err (EmptyMantissa (sign_len t + 1)))
+          (cond (is_mark (drop (sign_len t) t)) (Err (EmptyMantissa (sign_len t)))
+            (cond (ltb 0 (named_len (drop (sign_len t) t))) (Ok (sign_len t + named_len (drop (sign_len t) t)))
+              (Err (EmptyMantissa (sign_len t)))))))
+
+-- Whether the text is read as a name, for want of digits, a point or an `e`.
+abbrev pub named_path : List ℕ → Bool
+named_path t =
+    not (leb (length t) (sign_len t)) && not (ltb 0 (digit_count t)) && not (eqb (point_len t) 1)
+      && not (is_mark (drop (sign_len t) t))
+
+-- The same when the whole text has to be the float. A name that isn't all of the text gives an error at its start.
+abbrev pub whole_float : List ℕ → Result ℕ Error
+whole_float t = elim (scan_float t) [
+  | Ok n ↦ cond (eqb n (length t)) (Ok n) (Err (InvalidDigit (cond (named_path t) (sign_len t) n)))
+  | Err e ↦ cond (named_path t) (Err (InvalidDigit (sign_len t))) (Err e)
+]
+
+-- What `parse_partial` gives for a float type.
+abbrev pub FloatPartial : {A : Type 0} → (A → Float) → Format → List ℕ → Result (A × ℕ) Error → Type 0
+FloatPartial value f t (Ok found) = (scan_float t ≡ Ok found.1) × (float_of f (take found.1 t) ≡ some (value found.0))
+FloatPartial _ _ t (Err e) = scan_float t ≡ Err e
+
+-- What `parse` gives for a float type.
+abbrev pub FloatWhole : {A : Type 0} → (A → Float) → Format → List ℕ → Result A Error → Type 0
+FloatWhole value f t (Ok x) = (whole_float t ≡ Ok (length t)) × (float_of f t ≡ some (value x))
+FloatWhole _ _ t (Err e) = whole_float t ≡ Err e
+
+-- ---- Writing floats
+
+-- A finite float has the fewest digits that read back as it, `digits_of`, as a number and the place of the last
+-- digit, where 309 is the place of the ones. `count` is how many digits there are, so the first is at place
+-- `count + 308`, and that is the exponent of the float in scientific notation. A float with an exponent from -5 to 9
+-- is written without one.
+abbrev pub is_plain : (count place : ℕ) → Bool
+is_plain count place = leb place (count + 313) && leb (count + 299) place
+
+-- The exponent, after the `e`.
+abbrev pub exponent_text : (count place : ℕ) → List ℕ
+exponent_text count place =
+    cond (leb place (count + 308)) (of_natural (count + 308 - place)) (minus ∷ of_natural (place - (count + 308)))
+
+-- The first digit, a point, and the other digits, or a zero if there are none.
+abbrev pub mantissa : (digits count : ℕ) → List ℕ
+mantissa digits count = digit (digits / 10 ^ (count - 1)) ∷ 46 ∷ cond (eqb count 1) [ 48 ] (last_digits (count - 1) digits)
+
+-- `0.00001`, `123.25` and `1000000000.0`; or `1.0e10`, `1.25e-6`.
+abbrev pub layout : (digits place : ℕ) → List ℕ
+layout digits place =
+    let count = length (of_natural digits) in
+    cond (is_plain count place)
+      (without_exponent digits place ++ cond (leb place 309) [ 46, 48 ] [])
+      (mantissa digits count ++ 101 ∷ exponent_text count place)
+
+-- The text of a float from its digits, its sign, and whether it is an infinity if it isn't finite.
+abbrev pub float_body : Option (ℕ × ℕ) → (negative infinite : Bool) → List ℕ
+float_body (some it) negative _ = cond negative [ minus ] [] ++ layout it.0 it.1
+float_body none negative infinite = cond infinite (cond negative [ minus ] [] ++ [ 105, 110, 102 ]) [ 78, 97, 78 ]
+
+-- The text of a float, from its bits: `inf`, `-inf` and `NaN` if it isn't finite.
+abbrev pub float_text : Format → (bits : ℕ) → List ℕ
+float_text format bits = float_body (digits_of format bits) (not (ltb bits (top format))) (eqb (bits % hid format) 0)

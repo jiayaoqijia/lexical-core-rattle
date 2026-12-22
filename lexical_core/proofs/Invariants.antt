@@ -1,0 +1,91 @@
+-- Copyright 2026 The lexical-core-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from std.List use ◌++◌
+from Rattle.lexical_core.crate.given use
+    digits-count_digits-given, digits-power-given, digits-put_padded-given, digits-spell-given, ints-scan_int-given, scan-digits_from-given, scan-starts_at-given
+from Rattle.fast_float2.specs use digits_len, starts
+from Rattle.lexical_core.specs use int_sign_len, is_negative, last_digits, of_natural, read_digits
+from RattleGenerated.Prelude use cond
+from native.List use drop, length
+from std.Path use ◌≡◌
+
+abbrev pub scan-digits_from {𝓁} : scan-digits_from-given {𝓁, _}
+scan-digits_from = record {
+  -- The digits from `from` on are those before `i` and those from `i` on.
+  loop-i = λ now.
+      (now.args.from ≤ now.i)
+      × (now.i ≤ length now.s.now)
+      × (now.args.from + digits_len (drop now.args.from now.s.now) ≡ now.i + digits_len (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+abbrev pub scan-starts_at {𝓁} : scan-starts_at-given {𝓁, _}
+scan-starts_at = record {
+  -- The first `k` bytes of the word are there.
+  loop-k = λ now.
+      (now.k ≤ length now.word.now)
+      × (now.from + length now.word.now ≤ length now.s.now)
+      × (starts now.word.now (drop now.from now.s.now) ≡ starts (drop now.k now.word.now) (drop (now.from + now.k) now.s.now));
+  loop-k-measure = λ now. length now.word - now.k;
+}
+
+abbrev pub ints-scan_int {𝓁} : ints-scan_int-given {𝓁, _}
+ints-scan_int = record {
+  -- The digits read so far have the value `value`, and reading on from `i` gives what reading from the sign gives.
+  loop-i = λ now.
+      (now.sign ≡ int_sign_len now.args.signed now.s.now)
+      × (now.negative ≡ is_negative now.args.signed now.s.now)
+      × (now.limit ≡ cond now.negative now.args.least now.args.most)
+      × (now.sign ≤ now.i)
+      × (now.i ≤ length now.s.now)
+      × (now.value ≤ now.limit)
+      × (read_digits now.limit 0 now.sign (drop now.sign now.s.now) ≡ read_digits now.limit now.value now.i (drop now.i now.s.now))
+      × (now.sign + digits_len (drop now.sign now.s.now) ≡ now.i + digits_len (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+abbrev pub digits-spell {𝓁} : digits-spell-given {𝓁, _}
+digits-spell = record {
+  loop-rest = λ now. (now.start ≤ now.args.end)
+      × (0 < now.start)
+      × now.rest < 10 ^ now.start
+      × (of_natural now.rest ++ drop now.start now.buffer.old
+        ≡ of_natural now.args.number ++ drop now.args.end now.args.buffer.old);
+  loop-rest-measure = λ now. now.rest;
+}
+
+abbrev pub digits-put_padded {𝓁} : digits-put_padded-given {𝓁, _}
+digits-put_padded = record {
+  -- The last `i` digits are written, before `end`.
+  loop-i = λ now.
+      (now.i ≤ now.count)
+      × (now.count ≤ now.end)
+      × (now.end ≤ 64)
+      × (length now.buffer.old ≡ 64)
+      × (now.rest ≡ now.number / 10 ^ now.i)
+      × (drop (now.end - now.i) now.buffer.old ≡ last_digits now.i now.number ++ drop now.end now.args.buffer.old);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub digits-power {𝓁} : digits-power-given {𝓁, _}
+digits-power = record {
+  loop-i = λ now. (now.i ≤ now.exponent) × (now.exponent < 20) × (now.result ≡ 10 ^ now.i);
+  loop-i-measure = λ now. now.exponent - now.i;
+}
+
+abbrev pub digits-count_digits {𝓁} : digits-count_digits-given {𝓁, _}
+digits-count_digits = record {
+  -- The digits counted so far, and those of what is left.
+  loop-number = λ now.
+      (0 < now.count)
+      × (now.count ≤ 20)
+      × (now.top ≡ 10 ^ (now.count - 1))
+      × (now.top ≤ now.number + 1)
+      × (length (of_natural now.number) ≡ now.count - 1 + length (of_natural (now.number / now.top)));
+  loop-number-measure = λ now. 20 - now.count;
+}

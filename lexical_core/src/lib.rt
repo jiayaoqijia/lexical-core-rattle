@@ -1,0 +1,558 @@
+// Copyright 2026 The lexical-core-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Numbers to and from decimal text, with the interface of the Rust crate `lexical-core`. Each integer type and `f32`
+//! and `f64` can be read from text, with an error that says what is wrong and where.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod digits;
+mod floats;
+mod ints;
+mod scan;
+mod show;
+
+use floats::scan_float;
+use ints::scan_int;
+
+/// What is wrong with a text, and the place of the byte where it is found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Error {
+    /// The integer is too large for its type.
+    Overflow(usize),
+    /// The integer is too small for its type.
+    Underflow(usize),
+    /// A byte that can't be there.
+    InvalidDigit(usize),
+    /// Nothing, or only a sign.
+    Empty(usize),
+    /// A float without digits.
+    EmptyMantissa(usize),
+    /// An `e` without digits after it.
+    EmptyExponent(usize),
+}
+
+/// A number that can be read from text.
+pub trait FromLexical {
+    /// What `from_lexical_partial` gives for a text.
+    ghost partial: { List ℕ → Result (Self × ℕ) types.Error → Type 0 };
+    /// What `from_lexical` gives for a text.
+    ghost whole: { List ℕ → Result Self types.Error → Type 0 };
+
+    /// The number that the whole text is.
+    fn from_lexical(bytes: &[u8]) -> Result<Self, Error>
+        ensures { whole bytes.now result };
+
+    /// The number that the text begins with, and how many bytes it takes.
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(Self, usize), Error>
+        ensures { partial bytes.now result };
+}
+
+/// Room for the text of any number.
+pub const BUFFER_SIZE: usize = 64;
+
+/// Room for the text of one number. Integers are written by itoa-rattle, in room of their own.
+#[derive(Clone, Copy)]
+pub struct Buffer {
+    ints: [u8; 40],
+    floats: [u8; BUFFER_SIZE],
+}
+
+impl Buffer {
+    #[inline]
+    pub const fn new() -> Buffer {
+        Buffer { ints: [0; 40], floats: [0; BUFFER_SIZE] }
+    }
+}
+
+/// A number that can be written as text.
+pub trait ToLexical: Copy {
+    /// The text of a number.
+    ghost text: { Self → List ℕ };
+
+    /// Writes the text in the buffer.
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8]
+        ensures { result.now ≡ text self };
+}
+
+/// The decimal text of the number, which lies in the buffer.
+pub fn write<N: ToLexical>(n: N, buffer: &mut Buffer) -> &[u8]
+    ensures { result.now ≡ N-ToLexical.text n }
+{
+    n.to_lexical(buffer)
+}
+
+/// The number that the whole text is, or the error.
+pub fn parse<N: FromLexical>(bytes: &[u8]) -> Result<N, Error>
+    ensures { N-FromLexical.whole bytes.now result }
+{
+    N::from_lexical(bytes)
+}
+
+/// The number that the text begins with, and how many bytes it takes, or the error.
+pub fn parse_partial<N: FromLexical>(bytes: &[u8]) -> Result<(N, usize), Error>
+    ensures { N-FromLexical.partial bytes.now result }
+{
+    N::from_lexical_partial(bytes)
+}
+
+impl ToLexical for u8 {
+    ghost text = { λ x. specs.decimal_text (pos x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for u8 {
+    ghost partial = { specs.IntPartial (λ x. pos x) false 255 255 };
+    ghost whole = { specs.IntWhole (λ x. pos x) false 255 255 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<u8, Error> {
+        match scan_int(bytes, false, 255, 255) {
+            Ok((m, _, n)) => {
+                if n == bytes.len() {
+                    Ok(m as u8)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(u8, usize), Error> {
+        match scan_int(bytes, false, 255, 255) {
+            Ok((m, _, n)) => Ok((m as u8, n)),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for u16 {
+    ghost text = { λ x. specs.decimal_text (pos x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for u16 {
+    ghost partial = { specs.IntPartial (λ x. pos x) false 65535 65535 };
+    ghost whole = { specs.IntWhole (λ x. pos x) false 65535 65535 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<u16, Error> {
+        match scan_int(bytes, false, 65535, 65535) {
+            Ok((m, _, n)) => {
+                if n == bytes.len() {
+                    Ok(m as u16)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(u16, usize), Error> {
+        match scan_int(bytes, false, 65535, 65535) {
+            Ok((m, _, n)) => Ok((m as u16, n)),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for u32 {
+    ghost text = { λ x. specs.decimal_text (pos x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for u32 {
+    ghost partial = { specs.IntPartial (λ x. pos x) false 4294967295 4294967295 };
+    ghost whole = { specs.IntWhole (λ x. pos x) false 4294967295 4294967295 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<u32, Error> {
+        match scan_int(bytes, false, 4294967295, 4294967295) {
+            Ok((m, _, n)) => {
+                if n == bytes.len() {
+                    Ok(m as u32)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(u32, usize), Error> {
+        match scan_int(bytes, false, 4294967295, 4294967295) {
+            Ok((m, _, n)) => Ok((m as u32, n)),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for u64 {
+    ghost text = { λ x. specs.decimal_text (pos x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for u64 {
+    ghost partial = { specs.IntPartial (λ x. pos x) false 18446744073709551615 18446744073709551615 };
+    ghost whole = { specs.IntWhole (λ x. pos x) false 18446744073709551615 18446744073709551615 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<u64, Error> {
+        match scan_int(bytes, false, 18446744073709551615, 18446744073709551615) {
+            Ok((m, _, n)) => {
+                if n == bytes.len() {
+                    Ok(m as u64)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(u64, usize), Error> {
+        match scan_int(bytes, false, 18446744073709551615, 18446744073709551615) {
+            Ok((m, _, n)) => Ok((m as u64, n)),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for usize {
+    ghost text = { λ x. specs.decimal_text (pos x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for usize {
+    ghost partial = { specs.IntPartial (λ x. pos x) false 18446744073709551615 18446744073709551615 };
+    ghost whole = { specs.IntWhole (λ x. pos x) false 18446744073709551615 18446744073709551615 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<usize, Error> {
+        match scan_int(bytes, false, 18446744073709551615, 18446744073709551615) {
+            Ok((m, _, n)) => {
+                if n == bytes.len() {
+                    Ok(m as usize)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(usize, usize), Error> {
+        match scan_int(bytes, false, 18446744073709551615, 18446744073709551615) {
+            Ok((m, _, n)) => Ok((m as usize, n)),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for i8 {
+    ghost text = { λ x. specs.decimal_text x };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for i8 {
+    ghost partial = { specs.IntPartial (λ x. x) true 127 128 };
+    ghost whole = { specs.IntWhole (λ x. x) true 127 128 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<i8, Error> {
+        match scan_int(bytes, true, 127, 128) {
+            Ok((m, negative, n)) => {
+                if n == bytes.len() {
+                    let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                    Ok(v as i8)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(i8, usize), Error> {
+        match scan_int(bytes, true, 127, 128) {
+            Ok((m, negative, n)) => {
+                let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                Ok((v as i8, n))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for i16 {
+    ghost text = { λ x. specs.decimal_text x };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for i16 {
+    ghost partial = { specs.IntPartial (λ x. x) true 32767 32768 };
+    ghost whole = { specs.IntWhole (λ x. x) true 32767 32768 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<i16, Error> {
+        match scan_int(bytes, true, 32767, 32768) {
+            Ok((m, negative, n)) => {
+                if n == bytes.len() {
+                    let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                    Ok(v as i16)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(i16, usize), Error> {
+        match scan_int(bytes, true, 32767, 32768) {
+            Ok((m, negative, n)) => {
+                let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                Ok((v as i16, n))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for i32 {
+    ghost text = { λ x. specs.decimal_text x };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for i32 {
+    ghost partial = { specs.IntPartial (λ x. x) true 2147483647 2147483648 };
+    ghost whole = { specs.IntWhole (λ x. x) true 2147483647 2147483648 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<i32, Error> {
+        match scan_int(bytes, true, 2147483647, 2147483648) {
+            Ok((m, negative, n)) => {
+                if n == bytes.len() {
+                    let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                    Ok(v as i32)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(i32, usize), Error> {
+        match scan_int(bytes, true, 2147483647, 2147483648) {
+            Ok((m, negative, n)) => {
+                let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                Ok((v as i32, n))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for i64 {
+    ghost text = { λ x. specs.decimal_text x };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for i64 {
+    ghost partial = { specs.IntPartial (λ x. x) true 9223372036854775807 9223372036854775808 };
+    ghost whole = { specs.IntWhole (λ x. x) true 9223372036854775807 9223372036854775808 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<i64, Error> {
+        match scan_int(bytes, true, 9223372036854775807, 9223372036854775808) {
+            Ok((m, negative, n)) => {
+                if n == bytes.len() {
+                    let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                    Ok(v as i64)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(i64, usize), Error> {
+        match scan_int(bytes, true, 9223372036854775807, 9223372036854775808) {
+            Ok((m, negative, n)) => {
+                let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                Ok((v as i64, n))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for isize {
+    ghost text = { λ x. specs.decimal_text x };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let start = itoa::Integer::write(self, &mut buffer.ints);
+        let whole: &[u8] = &buffer.ints;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for isize {
+    ghost partial = { specs.IntPartial (λ x. x) true 9223372036854775807 9223372036854775808 };
+    ghost whole = { specs.IntWhole (λ x. x) true 9223372036854775807 9223372036854775808 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<isize, Error> {
+        match scan_int(bytes, true, 9223372036854775807, 9223372036854775808) {
+            Ok((m, negative, n)) => {
+                if n == bytes.len() {
+                    let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                    Ok(v as isize)
+                } else {
+                    Err(Error::InvalidDigit(n))
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(isize, usize), Error> {
+        match scan_int(bytes, true, 9223372036854775807, 9223372036854775808) {
+            Ok((m, negative, n)) => {
+                let v: i128 = if negative { 0 - m as i128 } else { m as i128 };
+                Ok((v as isize, n))
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for f32 {
+    ghost text = { λ x. specs.float_text specs.binary32 (specs.f32_bits x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let bits = self.to_bits();
+        let digits = core::str::print_float::f32_digits(self);
+        let start = show::put_float(&mut buffer.floats, digits, bits >= 0x8000_0000, bits % 0x80_0000 == 0);
+        let whole: &[u8] = &buffer.floats;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for f32 {
+    ghost partial = { specs.FloatPartial (λ x. x) specs.binary32 };
+    ghost whole = { specs.FloatWhole (λ x. x) specs.binary32 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<f32, Error> {
+        let (scan, named) = scan_float(bytes);
+        match scan {
+            Ok(n) => {
+                if n != bytes.len() {
+                    if named {
+                        return Err(Error::InvalidDigit(scan::sign_at(bytes, 0)));
+                    }
+                    return Err(Error::InvalidDigit(n));
+                }
+                match fast_float2::parse_partial::<f32>(bytes) {
+                    Ok((x, _)) => Ok(x),
+                    Err(_) => Err(Error::Empty(0)),
+                }
+            }
+            Err(e) => {
+                if named {
+                    return Err(Error::InvalidDigit(scan::sign_at(bytes, 0)));
+                }
+                Err(e)
+            }
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(f32, usize), Error> {
+        match scan_float(bytes).0 {
+            Ok(n) => match fast_float2::parse_partial::<f32>(bytes) {
+                Ok((x, _)) => Ok((x, n)),
+                Err(_) => Err(Error::Empty(0)),
+            },
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl ToLexical for f64 {
+    ghost text = { λ x. specs.float_text specs.binary64 (specs.f64_bits x) };
+
+    fn to_lexical(self, buffer: &mut Buffer) -> &[u8] {
+        let bits = self.to_bits();
+        let digits = core::str::print_float::f64_digits(self);
+        let start = show::put_float(&mut buffer.floats, digits, bits >= 0x8000_0000_0000_0000, bits % 0x10_0000_0000_0000 == 0);
+        let whole: &[u8] = &buffer.floats;
+        whole.split_at(start).1
+    }
+}
+impl FromLexical for f64 {
+    ghost partial = { specs.FloatPartial (λ x. x) specs.binary64 };
+    ghost whole = { specs.FloatWhole (λ x. x) specs.binary64 };
+
+    fn from_lexical(bytes: &[u8]) -> Result<f64, Error> {
+        let (scan, named) = scan_float(bytes);
+        match scan {
+            Ok(n) => {
+                if n != bytes.len() {
+                    if named {
+                        return Err(Error::InvalidDigit(scan::sign_at(bytes, 0)));
+                    }
+                    return Err(Error::InvalidDigit(n));
+                }
+                match fast_float2::parse_partial::<f64>(bytes) {
+                    Ok((x, _)) => Ok(x),
+                    Err(_) => Err(Error::Empty(0)),
+                }
+            }
+            Err(e) => {
+                if named {
+                    return Err(Error::InvalidDigit(scan::sign_at(bytes, 0)));
+                }
+                Err(e)
+            }
+        }
+    }
+
+    fn from_lexical_partial(bytes: &[u8]) -> Result<(f64, usize), Error> {
+        match scan_float(bytes).0 {
+            Ok(n) => match fast_float2::parse_partial::<f64>(bytes) {
+                Ok((x, _)) => Ok((x, n)),
+                Err(_) => Err(Error::Empty(0)),
+            },
+            Err(e) => Err(e),
+        }
+    }
+}

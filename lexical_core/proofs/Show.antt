@@ -1,0 +1,147 @@
+-- Copyright 2026 The lexical-core-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The text of a float, put together from its parts.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Show ⦃this_target : ThisTarget⦄ where
+
+from Rattle.lexical_core.crate.needs use
+    show-put_layout-overflow_mul-result-goal, show-put_layout-returns-clause-spells-goal,
+    show-put_layout-returns-then-count-place-clause-spells-goal, show-put_layout-returns-then-place-le309-clause-spells-goal
+from Rattle.lexical_core.specs use digit, exponent_text, is_plain, last_digits, layout, mantissa, of_natural
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, drop_of_length-le, length, lengths
+from native.Nat use div-lt_iff_lt-mul, mul-lt-mul_of_pos_right, one-le-pow, pow-add, pow-le-pow_right, pow-suc
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The layouts
+
+pub plain-low : (d p : ℕ) → is_plain (length (of_natural d)) p ≡ true → p ≤ 309
+    → layout d p ≡ of_natural (d * 10 ^ (309 - p)) ++ [ 46, 48 ]
+plain-low d p plain low =
+  let a : leb p 309 ≡ true = grind only (low) in
+  let b : p - 309 ≡ 0 = omega only (low) in
+  let e : d * 10 ^ (309 - p) / 10 ^ (p - 309) ≡ d * 10 ^ (309 - p) = rw b (omega) in
+  rw (plain, a, e, b, append-nil) refl
+
+pub plain-high : (d p : ℕ) → is_plain (length (of_natural d)) p ≡ true → 309 < p
+    → layout d p ≡ of_natural (d / 10 ^ (p - 309)) ++ 46 ∷ last_digits (p - 309) d
+plain-high d p plain high =
+  let a : leb p 309 ≡ false = grind only (high) in
+  let b : eqb (p - 309) 0 ≡ false = grind only (high) in
+  let c : 309 - p ≡ 0 = omega only (high) in
+  let e : d * 10 ^ (309 - p) ≡ d = rw c (omega) in
+  rw (plain, a, e, b, append-nil) refl
+
+pub sci-layout : (d p : ℕ) → is_plain (length (of_natural d)) p ≡ false
+    → layout d p ≡ mantissa d (length (of_natural d)) ++ 101 ∷ exponent_text (length (of_natural d)) p
+sci-layout d p sci = rw sci refl
+
+pub exponent-low : (k p : ℕ) → p ≤ k + 308 → exponent_text k p ≡ of_natural (k + 308 - p)
+exponent-low k p low = let a : leb p (k + 308) ≡ true = grind only (low) in rw a refl
+
+pub exponent-high : (k p : ℕ) → k + 308 < p → exponent_text k p ≡ 45 ∷ of_natural (p - (k + 308))
+exponent-high k p high = let a : leb p (k + 308) ≡ false = grind only (high) in rw a refl
+
+-- ---- Goals
+
+-- The digits are fewer than ten to their count.
+pub below-power : (d k t : ℕ) → 0 < k → t ≡ 10 ^ (k - 1) → d < 10 * t → d < 10 ^ k
+below-power d k t positive top small =
+  let s : suc (k - 1) ≡ k = omega only (positive) in
+  let pw : 10 ^ k ≡ 10 ^ (k - 1) * 10 = ap (λ j. 10 ^ j) (sym s) ∙ pow-suc 10 (k - 1) in
+  omega only (small, top, pw)
+
+pub show-put_layout-overflow_mul-result {𝓁} : show-put_layout-overflow_mul-result-goal {𝓁}
+show-put_layout-overflow_mul-result known =
+  let k = known.count_digits-count.result.0 in
+  let d = known.args.digits in
+  let p = known.args.place in
+  let sizes = known.count_digits-count.ensures.sizes in
+  let dk = below-power d k known.count_digits-count.result.1 sizes.0 known.count_digits-count.ensures.value.1 sizes.2 in
+  let pos : 0 < 10 ^ (309 - p) = one-le-pow (309 - p) 10 (omega) in
+  let m1 : d * 10 ^ (309 - p) < 10 ^ k * 10 ^ (309 - p) = mul-lt-mul_of_pos_right dk pos in
+  let add : 10 ^ k * 10 ^ (309 - p) ≡ 10 ^ (k + (309 - p)) = sym (pow-add 10 k (309 - p)) in
+  let up : 10 ^ (k + (309 - p)) ≤ 10 ^ 10 =
+    pow-le-pow_right {n = 10} (omega) {i = k + (309 - p)} {j = 10}
+      (omega only (known.if-count-place.is, known.if-place-le309.is)) in
+  let big : 10 ^ 10 < 2 ^ 64 = omega in
+  rw known.power.ensures.value (omega only (m1, add, up, big))
+
+pub show-put_layout-returns-then-place-le309-clause-spells {𝓁} : show-put_layout-returns-then-place-le309-clause-spells-goal {𝓁}
+show-put_layout-returns-then-place-le309-clause-spells known =
+  let d = known.args.digits in
+  let p = known.args.place in
+  let cnt = known.count_digits-count.ensures.value.0 in
+  let nil0 : drop 64 known.args.buffer.old ≡ [] = drop_of_length-le known.args.buffer.old {i = 64} (omega only (known.ranges.buffer-length)) in
+  let s1 = rw nil0 at known.put-end.ensures.spells in
+  let s2 = rw s1 at known.put-end-then-place-le309.ensures.spells in
+  let s3 = rw (s2, known.power.ensures.value) at known.put_number.ensures.spells in
+  let pk : is_plain known.count_digits-count.result.0 p ≡ true =
+    grind only (known.if-place-count.is, known.if-count-place.is) in
+  s3 ∙ sym (plain-low d p (rw cnt at pk) known.if-place-le309.is)
+
+pub show-put_layout-returns-then-count-place-clause-spells {𝓁} : show-put_layout-returns-then-count-place-clause-spells-goal {𝓁}
+show-put_layout-returns-then-count-place-clause-spells known =
+  let d = known.args.digits in
+  let p = known.args.place in
+  let k = known.count_digits-count.result.0 in
+  let cnt = known.count_digits-count.ensures.value.0 in
+  let sizes = known.count_digits-count.ensures.sizes in
+  let nil0 : drop 64 known.args.buffer.old ≡ [] = drop_of_length-le known.args.buffer.old {i = 64} (omega only (known.ranges.buffer-length)) in
+  let s1 = rw (nil0, append-nil) at known.put_padded-end.ensures.spells in
+  let s2 = rw s1 at known.put-end-then-count-place.ensures.spells in
+  let wh : known.if-places-count.whole ≡ d / 10 ^ (p - 309) =
+    elim known.if-places-count.branch [
+      | inl way ↦ rw (way.whole-is, way.whole.is, way.power-then-places-count.ensures.value, known.places.is) refl
+      | inr way ↦
+          let dk = below-power d k known.count_digits-count.result.1 sizes.0 known.count_digits-count.ensures.value.1 sizes.2 in
+          let x : ℕ = 10 ^ (p - 309) in
+          let pos : 0 < x = one-le-pow (p - 309) 10 (omega) in
+          let up : 10 ^ k ≤ x = pow-le-pow_right {n = 10} (omega) {i = k} {j = p - 309}
+            (omega only (way.if-places-count.is, known.places.is)) in
+          let less : d / x < 1 = (div-lt_iff_lt-mul {k = x} {x = d} {y = 1} pos).1 (omega only (dk, up)) in
+          rw way.whole-is (omega only (less))
+    ] in
+  let s3 = rw (wh, s2, known.places.is) at known.put_number-then-count-place.ensures.spells in
+  let pk : is_plain k p ≡ true = grind only (known.if-place-count.is, known.if-count-place.is) in
+  s3 ∙ sym (plain-high d p (rw cnt at pk) (omega only (known.if-place-le309.is)))
+
+pub show-put_layout-returns-clause-spells {𝓁} : show-put_layout-returns-clause-spells-goal {𝓁}
+show-put_layout-returns-clause-spells known =
+  let d = known.args.digits in
+  let p = known.args.place in
+  let k = known.count_digits-count.result.0 in
+  let cnt = known.count_digits-count.ensures.value.0 in
+  let nil0 : drop 64 known.args.buffer.old ≡ [] = drop_of_length-le known.args.buffer.old {i = 64} (omega only (known.ranges.buffer-length)) in
+  let ex : drop known.if-place-count-2.end known.if-place-count-2.buffer ≡ exponent_text k p =
+    elim known.if-place-count-2.branch [
+      | inl way ↦
+          rw (way.buffer-is, way.end-is, way.put_number-end.ensures.spells, nil0, append-nil)
+            (sym (exponent-low k p way.if-place-count-2.is))
+      | inr way ↦
+          rw (way.buffer-is, way.end-is, way.put-end-else-place-count.ensures.spells, way.put_number-start.ensures.spells, nil0,
+            append-nil) (sym (exponent-high k p way.if-place-count-2.is))
+    ] in
+  let e2 = rw ex at known.put-end-2.ensures.spells in
+  let mant : drop known.if-count-eq1.end known.if-count-eq1.buffer
+      ≡ cond (eqb k 1) [ 48 ] (last_digits (k - 1) d) ++ 101 ∷ exponent_text k p =
+    elim known.if-count-eq1.branch [
+      | inl way ↦ rw (way.buffer-is, way.end-is, way.put-end-then-count-eq1.ensures.spells, e2, way.if-count-eq1.is) refl
+      | inr way ↦
+          let ne : eqb k 1 ≡ false = grind only (way.if-count-eq1.is) in
+          rw (way.buffer-is, way.end-is, way.put_padded-end-else-count-eq1.ensures.spells, e2, ne) refl
+    ] in
+  let dot = rw mant at known.put-end-3.ensures.spells in
+  let fin = rw (dot, known.count_digits-count.ensures.value.1) at known.put.ensures.spells in
+  let np0 : is_plain k p ≡ false =
+    elim known.not-then-place-count.branch [
+      | inl way ↦ grind only (way.if-place-count.is)
+      | inr way ↦ grind only (way.if-count-place.is)
+    ] in
+  rw cnt at fin ∙ sym (sci-layout d p (rw cnt at np0))

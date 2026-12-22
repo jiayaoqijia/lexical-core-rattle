@@ -39,7 +39,7 @@
 
 ---
 
-> [!WARNING]
+> [!IMPORTANT]
 > **This is a research project, and it isn't ready for production.** Rattle is itself a research preview, and nobody
 > has audited this code for security.
 >
@@ -47,7 +47,7 @@
 > which bytes are read, which number or error they give, and which text a number has. Only decimal text in the
 > crate's default format is covered, with none of its options, and `write` puts the text in a buffer of this
 > library's own type. That the grammar is the one of the Rust crate is tested only. It is slower than the Rust crate,
-> by up to 4.7 times for writing a float.
+> by up to 4.6 times for writing a float.
 > The rest is [missing](#what-is-missing).
 
 Reading numbers from text and writing them back is in every format that people read: CSV, JSON, logs and
@@ -76,7 +76,7 @@ let t = lexical_core::write(1e10, &mut buffer);          // b"1.0e10"
 | `write` of each integer type gives its decimal text | **Proved** |
 | `write` of `f64` and `f32` gives the shortest digits that the standard library defines, laid out as `0.00001`, `123.25`, `1.0e10` and `1.25e-6`, and `inf`, `-inf` or `NaN` | **Proved** |
 | It gives the same results as the Rust crate in 102,655 of 102,680 cases; in the other 25, the written float has other digits that read back as the same float | **Tested** |
-| It takes 1.1 to 4.7 times as long as the Rust crate | **Measured**, on one machine |
+| It takes 1.1 to 4.6 times as long as the Rust crate | **Measured**, on one machine |
 
 The Rust crate is widely used. On 23 December 2026, crates.io counted 193.9 million downloads of it and 75 crates that
 depend on it. Among these are `arrow-cast`, `arrow-json`, `arrow2` and `hifitime`.
@@ -273,7 +273,7 @@ grammars say, and that the pieces written from the end of a buffer make up the l
 ## Design
 
 **Two proved ports do the hard parts.** The value of a float is read by fast-float2-rattle, and integers are written
-by itoa-rattle. Both are in this repository, as they were published, in [`fast_float2`](fast_float2) and
+by itoa-rattle. Both are in this repository, unchanged, in [`fast_float2`](fast_float2) and
 [`itoa`](itoa). This library adds the grammars and errors of lexical-core, the reading of integers, and the layout of
 floats:
 
@@ -295,7 +295,8 @@ other digits, the point and the first digit. Each step promises that the bytes f
 followed by what was there, so the parts make up the text.
 
 The Rust crate reads and writes with many fast paths, and in many formats. This port reads a float twice, once to find
-its grammar and once in the standard library's parser, and writes one digit at a time.
+its grammar and once in fast-float2-rattle, which takes Clinger's fast path for short floats and the standard
+library's parser for the others, and it writes one digit at a time.
 
 ## API
 
@@ -358,7 +359,7 @@ help with the language and its proofs, so install them too.
 | [`lexical_core/src`](lexical_core/src) | The code, with its contracts |
 | [`lexical_core/specs`](lexical_core/specs) | The grammars, the errors and the layout of floats |
 | [`lexical_core/proofs`](lexical_core/proofs) | The proofs |
-| [`fast_float2`](fast_float2), [`itoa`](itoa) | The two proved ports that this one builds on, as they were published |
+| [`fast_float2`](fast_float2), [`itoa`](itoa) | The two proved ports that this one builds on, unchanged |
 | [`example`](example) | The count at the start of a field and the text of a float, with contracts and proofs, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
 | [`tests/oracle`](tests/oracle) | A Rust program that writes what the Rust crate gives |
@@ -423,20 +424,22 @@ assumes a processor with AVX2, and the last column lets rustc assume it too.
 
 | Task | This crate | Rust | Rust with AVX2 |
 |:--|--:|--:|--:|
-| `parse::<f64>`, up to 8 digits, such as `3141.5` | 71.5 ns | 31.6 ns | 31.5 ns |
-| `parse::<f64>`, 16 digits and an exponent | 169.9 ns | 59.6 ns | 60.4 ns |
-| `parse::<i64>` | 30.2 ns | 27.2 ns | 27.0 ns |
+| `parse::<f64>`, up to 8 digits, such as `3141.5` | 44.8 ns | 31.6 ns | 31.6 ns |
+| `parse::<f64>`, 16 digits and an exponent | 169.7 ns | 59.6 ns | 60.4 ns |
+| `parse::<i64>` | 30.1 ns | 27.2 ns | 26.9 ns |
 | `parse::<u32>`, up to 5 digits | 12.2 ns | 10.5 ns | 10.0 ns |
-| `write` of an `f64` | 223.1 ns | 47.4 ns | 48.0 ns |
+| `write` of an `f64` | 219.4 ns | 47.4 ns | 48.0 ns |
 | `write` of a `u64` | 19.0 ns | 9.5 ns | 9.5 ns |
 
-This port is slower in every row. Integers take 1.1 to 2 times as long as in the Rust crate. Reading a float takes 2.3
-to 2.9 times as long, since it is read twice, once by the grammar here and once by the standard library's proved
-parser, which has none of the crate's fast paths. Writing a float takes 4.7 times as long: the standard library finds
-the shortest digits by a proved method that is slower than the crate's, and the text is written one digit at a time.
+This port is slower in every row. Integers take 1.1 to 2 times as long as in the Rust crate. A short float takes 1.4
+times as long: fast-float2-rattle reads it in one pass and takes Clinger's fast path, and the grammar here reads it
+once before that. A float with 16 digits and an exponent up to ±299 mostly misses the fast path and goes to the
+standard library's proved parser, which takes 2.9 times as long. Writing a float takes 4.6 times as long: the standard
+library finds the shortest digits by a proved method that is slower than the crate's, and the text is written one digit
+at a time.
 
-Measured on an Intel Xeon at 2.2 GHz that other programs used too. Each number is the least of 45 measurements, 15 in
-each of 3 runs, over 4,096 inputs, with the three programs in turn.
+Measured on an Intel Xeon at 2.2 GHz that other programs used too. Each number is the least of 75 measurements, 15 in
+each of 5 runs, over 4,096 inputs, with the three programs in turn.
 
 `cargo run --release --manifest-path bench/rust/Cargo.toml` and `bazel run //bench` time the same source.
 

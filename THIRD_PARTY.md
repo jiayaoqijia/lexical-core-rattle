@@ -21,10 +21,11 @@ is here: this port follows only the interface and the behaviour.
 
 ## fast-float2-rattle
 
-[`fast_float2`](fast_float2) is the library of fast-float2-rattle, at commit `14153e3`, unchanged. It is under the
+[`fast_float2`](fast_float2) is the library of fast-float2-rattle, at commit `06adf47`, unchanged. It is under the
 GNU General Public License, version 3, and follows the Rust crate `fast-float2`, which is under the
 [MIT](licenses/fast-float2/LICENSE-MIT) or [Apache-2.0](licenses/fast-float2/LICENSE-APACHE) license.
-`lexical_core/src/scan.rt` and parts of `lexical_core/proofs/Lists.antt`, `Scan.antt` and `Invariants.antt` are
+Its `proofs/Clinger.antt` restates a lemma of Rattle's standard library and is under both the GPL and the Apache
+License 2.0, as its header says. `lexical_core/src/scan.rt` and parts of `lexical_core/proofs/Lists.antt`, `Scan.antt` and `Invariants.antt` are
 copied from its scanner and proofs, with changes.
 
 ## itoa-rattle
